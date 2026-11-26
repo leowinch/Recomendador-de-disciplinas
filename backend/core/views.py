@@ -14,18 +14,33 @@ TAMANHO_MAX_HISTORICO = 5 * 1024 * 1024  # 5 MB
 
 class RecomendacaoView(APIView):
     """
-    Recebe uma lista de códigos de disciplinas via POST,
-    executa a clusterização e devolve os grupos formatados.
+    Recebe códigos de DCGs cursadas, tópicos de interesse, grade atual e lista
+    de exclusão via POST, executa a busca semântica sem choque de horário
+    e devolve os clusters formatados.
     """
     def post(self, request):
-        # Captura os dados enviados no corpo do JSON pelo front-end
         codigos = request.data.get('codigos', [])
         topicos = request.data.get('topicos', [])
-        
+        grade = request.data.get('grade', [])
+        excluir = request.data.get('excluir', [])
+        filtrar_horario = request.data.get('filtrar_horario') is True
+
         if not isinstance(codigos, list):
             codigos = []
         if not isinstance(topicos, list):
             topicos = []
+        if not isinstance(excluir, list):
+            excluir = []
+        if not isinstance(grade, list):
+            grade = []
+
+        # Sanitiza 'grade' para evitar erro no jsonb_to_recordset do PostgreSQL
+        grade_valida = [
+            {"codigo": str(item["codigo"]), "turma": str(item["turma"])}
+            for item in grade
+            if isinstance(item, dict) and item.get("codigo") and item.get("turma") is not None
+        ]
+        excluir_valido = [str(c) for c in excluir if c]
 
         if not codigos and not topicos:
             return Response(
@@ -34,21 +49,25 @@ class RecomendacaoView(APIView):
             )
 
         try:
-            # Chama a função de IA criada no services.py
-            resultado = gerar_recomendacoes_agrupadas(codigos=codigos, topicos=topicos)
-            
+            resultado = gerar_recomendacoes_agrupadas(
+                codigos=codigos,
+                topicos=topicos,
+                grade=grade_valida,
+                excluir=excluir_valido,
+                filtrar_horario=filtrar_horario,
+            )
+
             return Response({
                 "sucesso": True,
                 "total_clusters": len(resultado),
                 "clusters": resultado
             }, status=status.HTTP_200_OK)
-            
+
         except Exception as e:
             return Response(
                 {"erro": f"Erro interno no servidor: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
 
 class HistoricoView(APIView):
     """
