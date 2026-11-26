@@ -232,6 +232,19 @@ body{font-family:'DM Sans',sans-serif;background:var(--fundo);color:var(--texto)
 ::-webkit-scrollbar{width:4px;height:4px;}
 ::-webkit-scrollbar-track{background:transparent;}
 ::-webkit-scrollbar-thumb{background:#D0CFC8;border-radius:99px;}
+/* CONFLITOS / EDIÇÃO NA GRADE */
+.tem-conflito{background:#FEF2F2!important;box-shadow:inset 3px 0 0 #DC2626;padding-left:8px!important;padding-right:4px!important;border-radius:6px;}
+.conf-txt{display:block;color:#B91C1C;font-weight:600;margin-top:2px;}
+.aula-c{position:relative;cursor:pointer;}
+.aula-x{position:absolute;top:1px;right:1px;width:15px;height:15px;border-radius:50%;border:none;background:rgba(255,255,255,.85);color:#991B1B;font-size:9px;line-height:15px;cursor:pointer;padding:0;display:none;}
+.aula-c:hover .aula-x{display:block;}
+@media (hover:none){.aula-x{display:block;}}
+.sel-n{cursor:pointer;}
+.bja{cursor:pointer;}
+.bja:hover{background:var(--verde);color:white;}
+.btn-rem{padding:0 12px;background:#FEE2E2;color:#991B1B;border:1px solid #F9B8B8;border-radius:7px;font-weight:600;cursor:pointer;white-space:nowrap;font-size:12px;}
+.btn-rem:hover{background:#FECACA;}
+.turma-atual{margin-left:6px;font-size:9px;font-weight:600;color:white;background:var(--verde);border-radius:20px;padding:2px 7px;vertical-align:middle;}
 </style>
 </head>
 
@@ -346,7 +359,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--fundo);color:var(--texto)
             <button class="tab on" onclick="setTab(this,'grade')">Grade</button>
             <button class="tab" onclick="setTab(this,'lista')">Lista</button>
           </div>
-          <button class="dlbtn" onclick="downloadGrade()">⬇ Baixar</button>
+          <button class="dlbtn" onclick="downloadGrade()">⬇ Baixar PDF</button>
         </div>
       </div>
       <div class="card-b" style="padding:10px;">
@@ -401,11 +414,383 @@ body{font-family:'DM Sans',sans-serif;background:var(--fundo);color:var(--texto)
     </div>
     <div class="mbody" id="mdBody"></div>
     <div class="mfoot">
+      <button class="btn-rem" id="mdRem" style="display:none;" onclick="removerDoModal()">🗑️ Remover da grade</button>
       <button class="btn-p" id="mdAdd" style="flex:1;" onclick="confirmarAdicionar()">✅ Adicionar à Grade</button>
       <button class="btn-s" onclick="fecharModalDisc()">Cancelar</button>
     </div>
   </div>
 </div>
+
+<!--
+  Gerador do PDF da grade: é o mesmo código de src/compartilhado/pdfGrade.ts do frontend
+  (Recomendador-de-disciplinas-frontend), compilado com `npm run pdf:prototipo`.
+  Para atualizar, rode o comando lá e cole aqui o conteúdo de dist-prototipo/grade-pdf.js.
+-->
+<script>
+var GradePDF = (function(exports) {
+	Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
+	// src/compartilhado/utils.ts
+	const DIAS = [
+		"Seg",
+		"Ter",
+		"Qua",
+		"Qui",
+		"Sex"
+	];
+	const NOMES_DIAS = {
+		Seg: "Segunda",
+		Ter: "Terça",
+		Qua: "Quarta",
+		Qui: "Quinta",
+		Sex: "Sexta",
+		"Sáb": "Sábado"
+	};
+	function periodoAtual() {
+		const hoje = /* @__PURE__ */ new Date();
+		return hoje.getFullYear() + "/" + (hoje.getMonth() < 6 ? 1 : 2);
+	}
+	function minutos(h) {
+		const [hh, mm] = h.split(":");
+		return Number(hh) * 60 + Number(mm);
+	}
+	function conflitosCom(selecionadas, horarios, ignorarCod) {
+		return selecionadas.filter((s) => s.cod !== ignorarCod && s.horarios.some((a) => horarios.some((b) => a.dia === b.dia && minutos(a.inicio) < minutos(b.fim) && minutos(b.inicio) < minutos(a.fim))));
+	}
+	// src/compartilhado/pdfGrade.ts
+	const PALETA = {
+		av: {
+			fundo: [
+				216,
+				243,
+				220
+			],
+			texto: [
+				27,
+				67,
+				50
+			]
+		},
+		aa: {
+			fundo: [
+				208,
+				238,
+				255
+			],
+			texto: [
+				10,
+				78,
+				140
+			]
+		},
+		al: {
+			fundo: [
+				255,
+				232,
+				208
+			],
+			texto: [
+				125,
+				59,
+				14
+			]
+		},
+		ar: {
+			fundo: [
+				237,
+				224,
+				255
+			],
+			texto: [
+				74,
+				30,
+				135
+			]
+		},
+		ap: {
+			fundo: [
+				255,
+				224,
+				238
+			],
+			texto: [
+				125,
+				16,
+				64
+			]
+		},
+		at: {
+			fundo: [
+				204,
+				251,
+				241
+			],
+			texto: [
+				15,
+				79,
+				62
+			]
+		}
+	};
+	const VERDE = [
+		27,
+		67,
+		50
+	];
+	const VERMELHO = [
+		220,
+		38,
+		38
+	];
+	const CINZA = [
+		92,
+		90,
+		84
+	];
+	const BORDA = [
+		224,
+		221,
+		213
+	];
+	const limpar = (s) => String(s ?? "").replace(/[–—]/g, "-").replace(/[^\x20-\xFF]/g, "");
+	const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+	function blocosDoDia(selecionadas, dia) {
+		const aulas = selecionadas.flatMap((d) => d.horarios.filter((h) => h.dia === dia).map((h) => ({
+			disc: d,
+			ini: minutos(h.inicio),
+			fim: minutos(h.fim)
+		}))).sort((a, b) => a.ini - b.ini || a.fim - b.fim);
+		const res = [];
+		let grupo = [];
+		let fimGrupo = -1;
+		const fechar = () => {
+			const n = Math.max(1, ...grupo.map((b) => b.faixa + 1));
+			for (const b of grupo) {
+				b.faixas = n;
+				b.conflito = n > 1 && grupo.some((o) => o !== b && o.ini < b.fim && b.ini < o.fim);
+			}
+			res.push(...grupo);
+			grupo = [];
+		};
+		for (const a of aulas) {
+			if (grupo.length && a.ini >= fimGrupo) fechar();
+			const ocupadas = new Set(grupo.filter((b) => b.fim > a.ini).map((b) => b.faixa));
+			let faixa = 0;
+			while (ocupadas.has(faixa)) faixa++;
+			grupo.push({
+				...a,
+				faixa,
+				faixas: 1,
+				conflito: false
+			});
+			fimGrupo = Math.max(fimGrupo, a.fim);
+		}
+		if (grupo.length) fechar();
+		return res;
+	}
+	async function gerarPdfGrade(selecionadas) {
+		const { jsPDF } = await import("jspdf");
+		return desenharPdfGrade(jsPDF, selecionadas);
+	}
+	function desenharPdfGrade(JsPDF, selecionadas) {
+		const doc = new JsPDF({
+			orientation: "landscape",
+			unit: "mm",
+			format: "a4"
+		});
+		const W = doc.internal.pageSize.getWidth();
+		const H = doc.internal.pageSize.getHeight();
+		const M = 12;
+		const periodo = periodoAtual();
+		doc.setFont("helvetica", "bold").setFontSize(16).setTextColor(...VERDE);
+		doc.text(limpar(`Grade Horária - ${periodo}`), M, 16);
+		doc.setFont("helvetica", "normal").setFontSize(9).setTextColor(...CINZA);
+		doc.text(limpar("Gerada em " + (/* @__PURE__ */ new Date()).toLocaleDateString("pt-BR")), W - M, 16, { align: "right" });
+		let y = 22;
+		const cols = [
+			{
+				t: "",
+				w: 5
+			},
+			{
+				t: "Código",
+				w: 24
+			},
+			{
+				t: "Disciplina",
+				w: 95
+			},
+			{
+				t: "Turma",
+				w: 16
+			},
+			{
+				t: "CH",
+				w: 14
+			},
+			{
+				t: "Horários",
+				w: 0
+			}
+		];
+		cols[5].w = W - 24 - cols.reduce((s, c) => s + c.w, 0);
+		doc.setFont("helvetica", "normal").setFontSize(8);
+		const linhas = selecionadas.map((d) => {
+			const conf = conflitosCom(selecionadas, d.horarios, d.cod);
+			const horarios = d.horarios.length ? d.horarios.map((h) => `${h.dia} ${h.inicio}-${h.fim}`).join(", ") : "sem horário cadastrado";
+			const nomeL = doc.splitTextToSize(limpar(d.nome), cols[2].w - 3);
+			const horL = doc.splitTextToSize(limpar(horarios), cols[5].w - 3);
+			const confL = conf.length ? doc.splitTextToSize(limpar("Conflito com " + conf.map((c) => c.nome).join(", ")), cols[5].w - 3) : [];
+			return {
+				d,
+				nomeL,
+				horL,
+				confL,
+				h: 2.5 + Math.max(nomeL.length, horL.length + confL.length, 1) * 3.6
+			};
+		});
+		const listaH = 9 + linhas.reduce((s, l) => s + l.h, 0) + 8;
+		const comHorario = selecionadas.filter((d) => d.horarios.length);
+		if (comHorario.length) {
+			const todos = comHorario.flatMap((d) => d.horarios);
+			const dias = todos.some((h) => h.dia === "Sáb") ? [...DIAS, "Sáb"] : DIAS;
+			const ini = Math.floor(Math.min(...todos.map((h) => minutos(h.inicio))) / 60) * 60;
+			const fim = Math.ceil(Math.max(...todos.map((h) => minutos(h.fim))) / 60) * 60;
+			const colHora = 14;
+			const colW = (W - 24 - colHora) / dias.length;
+			const cabH = 7;
+			const hMax = Math.max(75, H - y - M - listaH - 8);
+			const porMin = Math.min(.3, (hMax - cabH) / (fim - ini));
+			const gradeH = cabH + (fim - ini) * porMin;
+			const yIni = y + cabH;
+			const yDe = (m) => yIni + (m - ini) * porMin;
+			doc.setFillColor(...VERDE).rect(M, y, W - 24, cabH, "F");
+			doc.setFont("helvetica", "bold").setFontSize(9).setTextColor(255, 255, 255);
+			doc.text("Hora", 19, y + 4.7, { align: "center" });
+			dias.forEach((d, i) => doc.text(limpar(NOMES_DIAS[d]), 26 + colW * (i + .5), y + 4.7, { align: "center" }));
+			doc.setLineWidth(.2);
+			for (let t = ini; t <= fim; t += 30) {
+				const yy = yDe(t);
+				if (t % 60 === 0) {
+					doc.setDrawColor(...BORDA).setLineDashPattern([], 0);
+					if (t < fim) {
+						doc.setFont("helvetica", "bold").setFontSize(7.5).setTextColor(...CINZA);
+						doc.text(hhmm(t), 19, yy + 3, { align: "center" });
+					}
+				} else doc.setDrawColor(236, 234, 228).setLineDashPattern([.8, .8], 0);
+				doc.line(M + (t % 60 === 0 ? 0 : colHora), yy, W - M, yy);
+			}
+			doc.setLineDashPattern([], 0).setDrawColor(...BORDA);
+			for (let i = 0; i <= dias.length; i++) doc.line(26 + colW * i, yIni, 26 + colW * i, y + gradeH);
+			doc.line(M, yIni, M, y + gradeH);
+			dias.forEach((dia, i) => {
+				for (const b of blocosDoDia(comHorario, dia)) {
+					const larg = colW / b.faixas;
+					const x = 26 + colW * i + larg * b.faixa + .6;
+					const w = larg - 1.2;
+					const top = yDe(b.ini) + .5;
+					const h = (b.fim - b.ini) * porMin - 1;
+					const cor = PALETA[b.disc.cor] ?? PALETA.av;
+					doc.setFillColor(...cor.fundo);
+					if (b.conflito) {
+						doc.setDrawColor(...VERMELHO).setLineWidth(.6);
+						doc.roundedRect(x, top, w, h, 1, 1, "FD");
+						doc.setLineWidth(.2);
+					} else doc.roundedRect(x, top, w, h, 1, 1, "F");
+					let ty = top + 3.2;
+					const maxY = top + h - 1;
+					if (b.conflito && ty < maxY) {
+						doc.setFont("helvetica", "bold").setFontSize(6).setTextColor(...VERMELHO);
+						doc.text("CONFLITO", x + 1.2, ty);
+						ty += 2.8;
+					}
+					const fs = b.faixas > 1 ? 6.5 : 7.5;
+					doc.setFont("helvetica", "bold").setFontSize(fs).setTextColor(...cor.texto);
+					const linhaH = fs * .42;
+					const extras = [b.disc.cod + (b.disc.turma != null ? " - T" + b.disc.turma : ""), hhmm(b.ini) + "-" + hhmm(b.fim)];
+					const nomeLinhas = doc.splitTextToSize(limpar(b.disc.nome), w - 2.4);
+					const cabemNome = Math.max(1, Math.floor((maxY - ty) / linhaH) - extras.length);
+					const nome = nomeLinhas.slice(0, cabemNome);
+					if (nomeLinhas.length > cabemNome) nome[nome.length - 1] = nome[nome.length - 1].replace(/.{0,2}$/, "...");
+					for (const l of nome) {
+						if (ty > maxY) break;
+						doc.text(l, x + 1.2, ty);
+						ty += linhaH;
+					}
+					doc.setFont("helvetica", "normal").setFontSize(fs - 1);
+					for (const l of extras) {
+						if (ty > maxY) break;
+						doc.text(limpar(l), x + 1.2, ty);
+						ty += linhaH;
+					}
+				}
+			});
+			y += gradeH + 8;
+		} else {
+			doc.setFont("helvetica", "italic").setFontSize(10).setTextColor(...CINZA);
+			doc.text(limpar("Nenhuma disciplina com horário cadastrado."), M, y + 4);
+			y += 12;
+		}
+		const linhaH = 6;
+		const cabecalhoLista = () => {
+			doc.setFillColor(244, 242, 237).rect(M, y, W - 24, linhaH, "F");
+			doc.setFont("helvetica", "bold").setFontSize(8).setTextColor(...CINZA);
+			let x = M;
+			for (const c of cols) {
+				doc.text(limpar(c.t), x + 1.5, y + 4);
+				x += c.w;
+			}
+			y += linhaH;
+		};
+		doc.setFont("helvetica", "bold").setFontSize(11).setTextColor(...VERDE);
+		doc.text(limpar(`Disciplinas selecionadas (${selecionadas.length})`), M, y);
+		y += 3;
+		cabecalhoLista();
+		for (const { d, nomeL, horL, confL, h } of linhas) {
+			doc.setFont("helvetica", "normal").setFontSize(8);
+			if (y + h > H - M) {
+				doc.addPage();
+				y = M;
+				cabecalhoLista();
+			}
+			if (confL.length) doc.setFillColor(254, 242, 242).rect(M, y, W - 24, h, "F");
+			const cor = PALETA[d.cor] ?? PALETA.av;
+			doc.setFillColor(...cor.fundo).roundedRect(13, y + 1.5, 3, 3, .6, .6, "F");
+			let x = M + cols[0].w;
+			const ty = y + 4.2;
+			doc.setFont("helvetica", "bold").setTextColor(...VERDE).text(limpar(d.cod), x + 1.5, ty);
+			x += cols[1].w;
+			doc.setFont("helvetica", "normal").setTextColor(26, 26, 24).text(nomeL, x + 1.5, ty, { lineHeightFactor: 1.27 });
+			x += cols[2].w;
+			doc.text(d.turma != null ? limpar(d.turma) : "-", x + 1.5, ty);
+			x += cols[3].w;
+			doc.text(d.ch ? d.ch + "h" : "-", x + 1.5, ty);
+			x += cols[4].w;
+			doc.text(horL, x + 1.5, ty, { lineHeightFactor: 1.27 });
+			if (confL.length) {
+				doc.setFont("helvetica", "bold").setTextColor(...VERMELHO);
+				doc.text(confL, x + 1.5, ty + horL.length * 3.6, { lineHeightFactor: 1.27 });
+			}
+			y += h;
+			doc.setDrawColor(...BORDA).line(M, y, W - M, y);
+		}
+		const total = selecionadas.reduce((s, d) => s + (d.ch || 0), 0);
+		if (total) {
+			if (y + 7 > H - M) {
+				doc.addPage();
+				y = M;
+			}
+			doc.setFont("helvetica", "bold").setFontSize(9).setTextColor(...VERDE);
+			doc.text(`Carga horária total: ${total}h`, W - M, y + 5, { align: "right" });
+		}
+		return doc.output("blob");
+	}
+	const nomePdfGrade = () => "grade_ufsm_" + periodoAtual().replace("/", "_") + ".pdf";
+	exports.desenharPdfGrade = desenharPdfGrade;
+	exports.gerarPdfGrade = gerarPdfGrade;
+	exports.nomePdfGrade = nomePdfGrade;
+	return exports;
+})({});
+</script>
 
 <!-- TOAST -->
 <div class="toast" id="toast"></div>
@@ -669,7 +1054,7 @@ function mostrarObrigatorias(data){
 function atualizarRanking(){
   document.querySelectorAll('#rankingCard .ri').forEach(el=>{
     el.querySelector('.ri-acao').innerHTML=selecionadas.some(s=>s.cod===el.dataset.cod)
-      ? '<span class="bja">✓</span>'
+      ? '<button class="bja" title="Já está na grade — clique para trocar a turma ou remover" onclick="event.stopPropagation();abrirModalDisc(this.closest(\'.ri\').dataset.cod)">✓</button>'
       : '<button class="badd" onclick="event.stopPropagation();adicionarRapido(this.closest(\'.ri\').dataset.cod,this)">＋</button>';
   });
 }
@@ -707,6 +1092,14 @@ function adicionar(d,turma){
     : '✅ '+d.nome+' adicionada'+(turma?'':' (sem horário cadastrado)'));
 }
 
+// Para cada disciplina selecionada, as outras com as quais ela conflita
+function conflitosSelecionadas(){
+  const m=new Map();
+  for(const s of selecionadas){const c=conflitosCom(s.horarios,s.cod);if(c.length)m.set(s.cod,c);}
+  return m;
+}
+function confTxt(c){return c?'⚠️ Conflito com '+c.map(x=>x.nome).join(', '):'';}
+
 // ── GRADE ──
 function montarGrade(){
   const comHorario=selecionadas.filter(d=>d.horarios.length);
@@ -738,10 +1131,11 @@ function renderGrade(){
     <td class="hora-td">${l.hora}</td>
     ${l.celulas.map(c=>{
       if(!c.length)return '<td></td>';
-      if(c.length>1)return `<td><div class="aula-c conflito" title="${esc(c.map(x=>x.disc.nome).join(' × '))}">⚠️ conflito</div></td>`;
+      if(c.length>1)return `<td><div class="aula-c conflito" data-cod="${esc(c[0].disc.cod)}" onclick="abrirModalDisc(this.dataset.cod)" title="${esc(c.map(x=>x.disc.nome).join(' × '))} — clique para trocar a turma">⚠️ conflito</div></td>`;
       const {disc,primeira}=c[0];
       const nome=disc.nome.length>17?disc.nome.substring(0,16)+'…':disc.nome;
-      return `<td><div class="aula-c ${disc.cor}" title="${esc(disc.nome)}">${primeira?esc(nome):'&nbsp;'}</div></td>`;
+      const x=primeira?`<button class="aula-x" title="Remover ${esc(disc.nome)}" onclick="event.stopPropagation();removerDisc(this.parentElement.dataset.cod)">✕</button>`:'';
+      return `<td><div class="aula-c ${disc.cor}" data-cod="${esc(disc.cod)}" onclick="abrirModalDisc(this.dataset.cod)" title="${esc(disc.nome)} — clique para trocar a turma">${primeira?esc(nome):'&nbsp;'}${x}</div></td>`;
     }).join('')}
   </tr>`).join('');
   renderLista();
@@ -750,14 +1144,16 @@ function renderGrade(){
 function renderLista(){
   const lv=document.getElementById('listaView');
   if(!selecionadas.length){lv.innerHTML='<div class="empty"><div class="empty-i">📋</div><div class="empty-t">Nenhuma disciplina</div></div>';return;}
+  const conf=conflitosSelecionadas();
   lv.innerHTML=selecionadas.map(d=>`
-    <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--borda);">
+    <div class="${conf.has(d.cod)?'tem-conflito':''}" data-cod="${esc(d.cod)}" onclick="abrirModalDisc(this.dataset.cod)" style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--borda);cursor:pointer;">
       <span style="min-width:30px;height:22px;padding:0 4px;border-radius:5px;background:var(--verde-palido);color:var(--verde);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;flex-shrink:0;">${d.ch?d.ch+'h':'—'}</span>
       <div style="flex:1;min-width:0;">
         <div style="font-size:12px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(d.nome)}</div>
-        <div style="font-size:10px;color:var(--texto-sec);">${esc(d.cod)}${d.turma!=null?' · Turma '+esc(d.turma):''}</div>
+        <div style="font-size:10px;color:var(--texto-sec);">${esc(d.cod)}${d.turma!=null?' · Turma '+esc(d.turma):''}${conf.has(d.cod)?`<span class="conf-txt">${esc(confTxt(conf.get(d.cod)))}</span>`:''}</div>
       </div>
       <div style="font-size:10px;color:var(--texto-sec);white-space:nowrap;">${d.horarios.length?d.horarios.map(fmtHorario).join(', '):'sem horário'}</div>
+      <div class="sel-x" title="Remover" onclick="event.stopPropagation();removerDisc(this.parentElement.dataset.cod)">✕</div>
     </div>`).join('');
 }
 
@@ -769,17 +1165,31 @@ function renderSelecionadas(){
     w.innerHTML='<div class="empty" style="padding:14px 6px;"><div class="empty-i" style="font-size:20px;">📋</div><div class="empty-t" style="font-size:11px;">Nenhuma disciplina</div><div class="empty-s">Adicione ou aceite uma recomendação</div></div>';
     return;
   }
+  const conf=conflitosSelecionadas();
   w.innerHTML=selecionadas.map(d=>`
-    <div class="sel-i">
-      <div class="sel-n">${esc(d.nome)}<br><span style="font-size:9px;color:var(--texto-sec);">${esc(d.cod)}${d.turma!=null?' · T'+esc(d.turma):''}${d.ch?' · '+d.ch+'h':''}</span></div>
-      <div class="sel-x" onclick="removerDisc('${esc(d.cod)}')">✕</div>
+    <div class="sel-i${conf.has(d.cod)?' tem-conflito':''}" data-cod="${esc(d.cod)}">
+      <div class="sel-n" title="Clique para trocar a turma" onclick="abrirModalDisc(this.parentElement.dataset.cod)">${esc(d.nome)}<br><span style="font-size:9px;color:var(--texto-sec);">${esc(d.cod)}${d.turma!=null?' · T'+esc(d.turma):''}${d.ch?' · '+d.ch+'h':''}</span>${conf.has(d.cod)?`<span class="conf-txt" style="font-size:9px;">${esc(confTxt(conf.get(d.cod)))}</span>`:''}</div>
+      <div class="sel-x" title="Remover" onclick="removerDisc(this.parentElement.dataset.cod)">✕</div>
     </div>`).join('');
 }
 
 function removerDisc(cod){
-  selecionadas=selecionadas.filter(d=>d.cod!==cod);
+  const d=selecionadas.find(x=>x.cod===cod);
+  selecionadas=selecionadas.filter(x=>x.cod!==cod);
   renderGrade();renderSelecionadas();atualizarRanking();
-  mostrarToast('Disciplina removida');
+  mostrarToast(d?'🗑️ '+d.nome+' removida da grade':'Disciplina removida');
+}
+
+// Troca a turma (horário) de uma disciplina que já está na grade, mantendo a cor
+function trocarTurma(cod,turma){
+  const s=selecionadas.find(x=>x.cod===cod);
+  if(!s)return;
+  s.turma=turma?turma.turma:null;
+  s.horarios=turma?turma.horarios:[];
+  renderGrade();renderSelecionadas();atualizarRanking();
+  mostrarToast(conflitosCom(s.horarios,cod).length
+    ? '⚠️ '+s.nome+' agora na turma '+s.turma+', com conflito de horário'
+    : '🔄 '+s.nome+' agora na turma '+(s.turma??'—'));
 }
 
 // ── BUSCA → GET /api/buscar-disciplinas/?q= ──
@@ -828,6 +1238,7 @@ async function abrirModalDisc(cod){
   document.getElementById('mdSub').textContent='Carregando…';
   document.getElementById('mdBody').innerHTML='';
   document.getElementById('mdAdd').disabled=true;
+  document.getElementById('mdRem').style.display='none';
   document.getElementById('modalDisc').classList.add('open');
 
   let d;
@@ -847,7 +1258,10 @@ async function abrirModalDisc(cod){
 
 function renderModalDisc(){
   const d=discPendente;
-  const jaSel=selecionadas.some(s=>s.cod===d.codigo);
+  const sel=selecionadas.find(s=>s.cod===d.codigo);
+  const jaSel=!!sel;
+  const turmaAtual=sel?d.turmas.find(t=>t.turma===sel.turma)||null:null;
+  const mudou=jaSel&&turmaPendente!==turmaAtual;
   document.getElementById('mdTitle').textContent=d.nome;
   document.getElementById('mdSub').textContent=[
     d.codigo,
@@ -861,9 +1275,9 @@ function renderModalDisc(){
         const conf=conflitosCom(t.horarios,d.codigo);
         const on=t===turmaPendente;
         return `<label class="turma-op${on?' on':''}">
-          <input type="radio" name="turma" ${on?'checked':''} ${jaSel?'disabled':''} onchange="escolherTurma(${i})">
+          <input type="radio" name="turma" ${on?'checked':''} onchange="escolherTurma(${i})">
           <div style="flex:1;min-width:0;">
-            <div style="font-size:12px;font-weight:600;margin-bottom:4px;">Turma ${esc(t.turma)}</div>
+            <div style="font-size:12px;font-weight:600;margin-bottom:4px;">Turma ${esc(t.turma)}${jaSel&&t===turmaAtual?'<span class="turma-atual">na grade</span>':''}</div>
             <div style="display:flex;gap:4px;flex-wrap:wrap;">${t.horarios.map(h=>`<span class="hchip">${esc(fmtHorario(h))}</span>`).join('')}</div>
             ${conf.length?`<div class="turma-conf">⚠️ Conflita com ${esc(conf.map(s=>s.nome).join(', '))}</div>`:''}
           </div>
@@ -881,8 +1295,9 @@ function renderModalDisc(){
     <div style="margin-top:14px;">${secao('Ementa',d.ementa,true)}${secao('Objetivo',d.objetivo,false)}</div>`;
 
   const btn=document.getElementById('mdAdd');
-  btn.disabled=jaSel;
-  btn.textContent=jaSel?'✓ Já está na grade':'✅ Adicionar à Grade';
+  btn.disabled=jaSel&&!mudou;
+  btn.textContent=!jaSel?'✅ Adicionar à Grade':mudou?'🔄 Trocar para turma '+(turmaPendente?turmaPendente.turma:'—'):'✓ Já está na grade';
+  document.getElementById('mdRem').style.display=jaSel?'':'none';
 }
 
 function escolherTurma(i){turmaPendente=discPendente.turmas[i];renderModalDisc();}
@@ -892,9 +1307,16 @@ function fecharModalDisc(){
   discPendente=null;turmaPendente=null;
 }
 
+function removerDoModal(){
+  if(!discPendente)return;
+  removerDisc(discPendente.codigo);
+  fecharModalDisc();
+}
+
 function confirmarAdicionar(){
   if(!discPendente)return;
-  adicionar(discPendente,turmaPendente);
+  if(selecionadas.some(s=>s.cod===discPendente.codigo))trocarTurma(discPendente.codigo,turmaPendente);
+  else adicionar(discPendente,turmaPendente);
   fecharModalDisc();
   document.getElementById('searchDisc').value='';
   document.getElementById('discResultados').innerHTML='';
@@ -954,26 +1376,31 @@ function renderCursadas(){
   }
 }
 
-// ── DOWNLOAD ──
-function downloadGrade(){
+// ── DOWNLOAD (PDF) ──
+// O jsPDF só é carregado quando o aluno pede o download.
+let jsPDFPromise=null;
+function carregarJsPDF(){
+  if(window.jspdf)return Promise.resolve(window.jspdf.jsPDF);
+  if(!jsPDFPromise)jsPDFPromise=new Promise((ok,falha)=>{
+    const sc=document.createElement('script');
+    sc.src='https://cdn.jsdelivr.net/npm/jspdf@3.0.4/dist/jspdf.umd.min.js';
+    sc.onload=()=>ok(window.jspdf.jsPDF);
+    sc.onerror=()=>{jsPDFPromise=null;falha(new Error('jsPDF'));};
+    document.head.appendChild(sc);
+  });
+  return jsPDFPromise;
+}
+async function downloadGrade(){
   if(!selecionadas.length){mostrarToast('⚠️ Adicione disciplinas antes de baixar');return;}
-  const grade=montarGrade();
-  const td='padding:6px;border:1px solid #ddd;text-align:center;font-size:11px;';
-  const tabela=grade?`<table><thead><tr><th>Hora</th>${grade.dias.map(d=>`<th>${NOMES_DIAS[d]}</th>`).join('')}</tr></thead><tbody>${
-    grade.linhas.map(l=>`<tr><td style="${td}font-weight:600;background:#f5f5f5;">${l.hora}</td>${
-      l.celulas.map(c=>{
-        const txt=c.length>1?'⚠️ '+c.map(x=>x.disc.nome).join(' × '):(c.length&&c[0].primeira?c[0].disc.nome:'');
-        return `<td style="${td}background:${c.length>1?'#FEE2E2':c.length?'#D8F3DC':'white'}">${esc(txt)}</td>`;
-      }).join('')
-    }</tr>`).join('')
-  }</tbody></table>`:'<p>Nenhuma disciplina com horário cadastrado.</p>';
-  const lista=selecionadas.map(d=>esc(d.nome)+' ('+esc(d.cod)+(d.turma!=null?', turma '+esc(d.turma):'')+')').join(' | ');
-  const periodo=periodoAtual();
-  const html=`<html><head><meta charset="UTF-8"><title>Grade UFSM</title><style>body{font-family:sans-serif;padding:24px}h2{color:#1B4332;margin-bottom:16px}table{border-collapse:collapse;width:100%}th{background:#1B4332;color:white;padding:10px;font-size:12px}</style></head><body><h2>Grade Horária — ${periodo}</h2>${tabela}<p style="margin-top:20px;font-size:11px;color:#555;">Disciplinas: ${lista}</p></body></html>`;
+  mostrarToast('📄 Gerando PDF…');
+  let blob;
+  try{blob=GradePDF.desenharPdfGrade(await carregarJsPDF(),selecionadas);}
+  catch(e){console.error(e);mostrarToast('⚠️ Não foi possível gerar o PDF');return;}
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));
-  a.download='grade_ufsm_'+periodo.replace('/','_')+'.html';a.click();
-  mostrarToast('⬇ Grade baixada!');
+  a.href=URL.createObjectURL(blob);
+  a.download='grade_ufsm_'+periodoAtual().replace('/','_')+'.pdf';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  mostrarToast('⬇ Grade baixada em PDF!');
 }
 
 // ── TOAST ──
