@@ -66,34 +66,27 @@ def _calcular_vetor_historico(codigos: list[str]) -> np.ndarray | None:
 def _buscar_candidatas(query_vec, grade, p_excluir, limite, filtrar_horario):
     vetor_txt = str(query_vec.tolist())
 
+    # A função do banco só devolve disciplinas com horário cadastrado (turma em
+    # disciplina_horario). Sem o filtro, a grade vai vazia (nenhum horário conta
+    # como ocupado) e as disciplinas dela só são excluídas, para não repetir.
+    if filtrar_horario:
+        p_grade = grade
+    else:
+        p_grade = []
+        p_excluir = p_excluir + [g["codigo"] for g in grade]
+
     with connection.cursor() as cursor:
-        if filtrar_horario:
-            cursor.execute(
-                """
-                SELECT * FROM match_disciplinas_horario_livre(
-                    query_embedding => %s::public.vector,
-                    p_grade => %s::jsonb,
-                    p_excluir => %s::text[],
-                    match_count => %s::integer
-                );
-                """,
-                [vetor_txt, json.dumps(grade), p_excluir, limite],
-            )
-        else:
-            # sem filtro: ignora horários e só não repete o que já está na grade
-            excluir = p_excluir + [g["codigo"] for g in grade]
-            cursor.execute(
-                f"""
-                SELECT codigo, nome, carga_horaria,
-                       1 - (embedding <=> %s::public.vector) AS similarity
-                FROM {Disciplina._meta.db_table}
-                WHERE embedding IS NOT NULL
-                  AND codigo <> ALL(%s::text[])
-                ORDER BY embedding <=> %s::public.vector
-                LIMIT %s;
-                """,
-                [vetor_txt, excluir, vetor_txt, limite],
-            )
+        cursor.execute(
+            """
+            SELECT * FROM match_disciplinas_horario_livre(
+                query_embedding => %s::public.vector,
+                p_grade => %s::jsonb,
+                p_excluir => %s::text[],
+                match_count => %s::integer
+            );
+            """,
+            [vetor_txt, json.dumps(p_grade), p_excluir, limite],
+        )
 
         colunas = [col[0] for col in cursor.description]
         return [dict(zip(colunas, row)) for row in cursor.fetchall()]
